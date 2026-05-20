@@ -1,0 +1,646 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <title>Cube Runner: Мультиплеер онлайн | Уклоняйся от кубиков</title>
+    <style>
+        * {
+            user-select: none;
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        body {
+            background: linear-gradient(145deg, #0a0f1e 0%, #0c1222 100%);
+            min-height: 100vh;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            font-family: 'Segoe UI', 'Poppins', 'Orbitron', monospace;
+            margin: 0;
+            padding: 20px;
+        }
+
+        /* главный контейнер */
+        .game-container {
+            background: rgba(10, 20, 30, 0.65);
+            backdrop-filter: blur(2px);
+            border-radius: 56px;
+            padding: 20px;
+            box-shadow: 0 25px 45px rgba(0, 0, 0, 0.5), inset 0 1px 1px rgba(255, 255, 255, 0.1);
+        }
+
+        canvas {
+            display: block;
+            margin: 0 auto;
+            border-radius: 32px;
+            box-shadow: 0 10px 25px rgba(0, 0, 0, 0.5), inset 0 0 0 2px rgba(255, 255, 255, 0.2);
+            cursor: none;
+            background: #010314;
+        }
+
+        /* панели UI */
+        .ui-panel {
+            margin-top: 20px;
+            display: flex;
+            flex-wrap: wrap;
+            justify-content: center;
+            gap: 15px;
+            align-items: center;
+            background: rgba(0, 0, 0, 0.6);
+            backdrop-filter: blur(12px);
+            padding: 12px 25px;
+            border-radius: 80px;
+            border: 1px solid rgba(255, 255, 255, 0.2);
+        }
+
+        button {
+            background: linear-gradient(135deg, #2a3f6e, #0f1a2f);
+            border: none;
+            color: white;
+            font-family: 'Segoe UI', monospace;
+            font-weight: bold;
+            font-size: 1rem;
+            padding: 8px 20px;
+            border-radius: 40px;
+            letter-spacing: 1px;
+            cursor: pointer;
+            transition: all 0.2s ease;
+            box-shadow: 0 4px 8px rgba(0, 0, 0, 0.3);
+            backdrop-filter: blur(4px);
+        }
+
+        button:hover {
+            transform: scale(1.02);
+            background: linear-gradient(135deg, #3e5a88, #1b2a46);
+            box-shadow: 0 6px 14px rgba(0, 0, 0, 0.4);
+        }
+
+        button:active {
+            transform: scale(0.98);
+        }
+
+        .info {
+            background: #000000aa;
+            padding: 5px 16px;
+            border-radius: 40px;
+            color: #bbf0ff;
+            font-weight: bold;
+            font-size: 1.2rem;
+            font-family: monospace;
+        }
+
+        .room-controls {
+            display: flex;
+            gap: 8px;
+            background: #0f172acc;
+            padding: 8px 18px;
+            border-radius: 60px;
+            align-items: center;
+        }
+
+        input {
+            background: #111d2f;
+            border: 1px solid #3c6e9e;
+            color: #e0f2fe;
+            padding: 6px 15px;
+            border-radius: 40px;
+            font-family: monospace;
+            font-weight: bold;
+            outline: none;
+            width: 130px;
+            text-align: center;
+        }
+
+        .status {
+            font-size: 0.9rem;
+            background: #00000099;
+            padding: 5px 14px;
+            border-radius: 30px;
+            color: #aaffdd;
+        }
+
+        @media (max-width: 800px) {
+            .ui-panel { flex-direction: column; align-items: stretch; border-radius: 32px; }
+            .room-controls { justify-content: center; }
+            button { font-size: 0.9rem; }
+        }
+    </style>
+</head>
+<body>
+<div>
+    <div class="game-container">
+        <canvas id="gameCanvas" width="1000" height="600" style="width:100%; height:auto; max-width:1000px; aspect-ratio:1000/600"></canvas>
+        <div class="ui-panel">
+            <div class="info">⚡ СКОРОСТЬ: <span id="speedValue">1.0</span>x</div>
+            <div class="info">💎 ВЫЖИЛ: <span id="scoreValue">0</span> сек</div>
+            <div class="info">🏆 РЕКОРД: <span id="bestValue">0</span></div>
+            <button id="restartBtn">🔄 РЕСТАРТ</button>
+        </div>
+        <div class="ui-panel" style="margin-top: 12px;">
+            <div class="room-controls">
+                <span style="color:#bbf0ff;">🎮 КОМНАТА:</span>
+                <input type="text" id="roomIdInput" placeholder="Код комнаты" maxlength="12">
+                <button id="createRoomBtn">✨ СОЗДАТЬ</button>
+                <button id="joinRoomBtn">🔑 ВОЙТИ ПО КОДУ</button>
+            </div>
+            <div class="status" id="roomStatus">🌍 Режим: Офлайн / Один</div>
+            <button id="leaveRoomBtn">🚪 ПОКИНУТЬ КОМНАТУ</button>
+        </div>
+    </div>
+    <div style="text-align:center; margin-top: 12px; font-size:12px; color:#6c86a3;">⬅️ ➡️ мышь / касания | уклоняйся от кубов, скорость растет! | играй с друзьями онлайн ✨</div>
+</div>
+
+<script>
+    (function(){
+        // --- Холст и контекст ---
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+
+        // --- Размеры ---
+        let CW = 1000, CH = 600;
+        canvas.width = CW;
+        canvas.height = CH;
+
+        // --- Игрок ---
+        const PLAYER_SIZE = 32;
+        let player = { x: CW/2 - PLAYER_SIZE/2, y: CH - 70, size: PLAYER_SIZE };
+
+        // --- Летающие кубики (препятствия) ---
+        let obstacles = [];  // каждый {x, y, w, h, speedY}
+        let baseObstacleSpeed = 3.5;
+        let currentSpeedMultiplier = 1.0;   // растет со временем (от 1 до 3.5+)
+        
+        // --- Игровая логика ---
+        let alive = true;
+        let survivalSeconds = 0;
+        let lastTimestamp = 0;
+        let lastSpawnFrame = 0;
+        let highScore = localStorage.getItem('cubeHighScore') ? parseFloat(localStorage.getItem('cubeHighScore')) : 0;
+        
+        // Визуальные эффекты (частицы)
+        let particles = [];
+        
+        // --- Мультиплеерная составляющая: WebRTC (Signal via BroadcastChannel? но для простоты и кроссплатформенности используем простой WebSocket эмуляцию через BroadcastChannel + localStorage? нет, нужна реальная сеть между вкладками/разными браузерами? Используем бесплатный сервис: PeerJS? Сложно. 
+        // Но для демонстрации "онлайн комнат" мы можем реализовать симуляцию реального P2P через PeerJS (CDN). Проще и гарантированно работает между разными устройствами при условии интернета.
+        // Внедрим PeerJS для создания комнат и обмена данными о позициях кубов/игроков.
+        // Для простоты и красоты: сервер сигнализации PeerJS Cloud. 
+        // Важно: peerjs подключим динамически.
+        
+        // Покажем полноценную мультиплеерную игру: все игроки в комнате видят друг друга и одни и те же препятствия (синхронизированные через хоста комнаты).
+        // Чтобы не перегружать: Хост (создатель комнаты) управляет логикой кубов и рассылает состояние 20 раз/сек.
+        
+        // ----- Модуль мультиплеера (PeerJS) -----
+        let peer = null;
+        let currentRoomId = null;
+        let isHost = false;
+        let connections = [];     // активные пиры (кроме себя)
+        let myPeerId = null;
+        let gameLoopInterval = null;
+        let multiplayerActive = false;
+        
+        // Данные для синхронизации если мы хост: отправляем массив препятствий + множитель скорости + время жизни + позицию игрока хоста?
+        // Но все игроки управляют своим персонажем? Лучше: каждый игрок управляет своим квадратом, и все видят перемещения друг друга. Препятствия общие (генерируются хостом).
+        // Игроки также должны уклоняться локально, но смерть одного не убивает других. Покажем всех живых игроков.
+        let remotePlayers = new Map();   // peerId -> { x, y, color, name? , alive }
+        let localPlayerId = null;
+        
+        // В активной комнате получаем обновления препятствий от хоста.
+        let sharedObstacles = [];
+        let sharedSpeedMult = 1.0;
+        let sharedAliveFlag = true;      // хост транслирует состояние игры (жив/мертв) для перезапуска?
+        // Но каждый сам за себя: локально проверяем столкновения с общим массивом кубов.
+        
+        // цветовая палитра игроков
+        function getColorFromId(id){
+            let hash = 0;
+            for(let i=0; i<id.length; i++) hash = ((hash<<5)-hash)+id.charCodeAt(i);
+            const hue = Math.abs(hash % 360);
+            return `hsl(${hue}, 70%, 60%)`;
+        }
+        
+        // Инициализация пустого состояния
+        function initGameLocal(resetScore=true){
+            obstacles = [];
+            if(resetScore) survivalSeconds = 0;
+            currentSpeedMultiplier = 1.0;
+            baseObstacleSpeed = 3.5;
+            alive = true;
+            player.x = CW/2 - PLAYER_SIZE/2;
+            player.y = CH - 70;
+            particles = [];
+            if(!resetScore) {
+                // сохранить счёт при перезапуске
+            }
+            document.getElementById('speedValue').innerText = currentSpeedMultiplier.toFixed(2);
+            document.getElementById('scoreValue').innerText = Math.floor(survivalSeconds);
+        }
+        
+        // спавн кубика
+        function spawnObstacle(currentMult){
+            let sizeW = 25 + Math.random() * 20;  // 25-45
+            let sizeH = 25 + Math.random() * 20;
+            let obs = {
+                x: Math.random() * (CW - sizeW),
+                y: -sizeH,
+                w: sizeW,
+                h: sizeH,
+                speedY: baseObstacleSpeed + (currentMult - 1) * 1.8
+            };
+            obstacles.push(obs);
+        }
+        
+        // обновление физики (локальное, для одиночки, а в мультиплеере хост вызывает и рассылает)
+        function updateGame(deltaTimeSec){
+            if(!alive) return;
+            // увеличиваем счёт
+            survivalSeconds += deltaTimeSec;
+            document.getElementById('scoreValue').innerText = Math.floor(survivalSeconds);
+            if(survivalSeconds > highScore){
+                highScore = Math.floor(survivalSeconds);
+                localStorage.setItem('cubeHighScore', highScore);
+                document.getElementById('bestValue').innerText = highScore;
+            }
+            // увеличение множителя скорости (чем дольше живёшь, тем быстрее)
+            let targetMult = 1.0 + (survivalSeconds / 45);
+            if(targetMult > 3.8) targetMult = 3.8;
+            currentSpeedMultiplier = currentSpeedMultiplier * 0.98 + targetMult * 0.02;
+            document.getElementById('speedValue').innerText = currentSpeedMultiplier.toFixed(2);
+            
+            // спавн кубов (чем выше множитель, тем чаще)
+            let spawnChance = 0.018 + (currentSpeedMultiplier-1)*0.025;
+            if(Math.random() < spawnChance && alive){
+                spawnObstacle(currentSpeedMultiplier);
+            }
+            
+            // движение кубов
+            for(let i=0;i<obstacles.length;i++){
+                let obs = obstacles[i];
+                let spd = obs.speedY * (0.8 + (currentSpeedMultiplier-1)*0.7);
+                obs.y += spd;
+                if(obs.y > CH + 100){
+                    obstacles.splice(i,1);
+                    i--;
+                }
+            }
+            
+            // столкновение игрока с кубами
+            for(let obs of obstacles){
+                if(player.x < obs.x+obs.w && player.x+PLAYER_SIZE > obs.x && player.y < obs.y+obs.h && player.y+PLAYER_SIZE > obs.y){
+                    alive = false;
+                    // эффект взрыва частиц
+                    for(let i=0;i<18;i++){
+                        particles.push({
+                            x: player.x+PLAYER_SIZE/2,
+                            y: player.y+PLAYER_SIZE/2,
+                            vx: (Math.random()-0.5)*8,
+                            vy: (Math.random()-0.5)*8-3,
+                            life: 0.9,
+                            size: 4+Math.random()*6
+                        });
+                    }
+                    break;
+                }
+            }
+            
+            // обновление частиц
+            for(let i=0;i<particles.length;i++){
+                particles[i].x += particles[i].vx;
+                particles[i].y += particles[i].vy;
+                particles[i].life -= 0.02;
+                if(particles[i].life <=0 || particles[i].y>CH+50 || particles[i].y<-50){
+                    particles.splice(i,1);
+                    i--;
+                }
+            }
+        }
+        
+        // Отрисовка
+        function draw(){
+            ctx.clearRect(0,0,CW,CH);
+            // градиентный фон
+            let grad = ctx.createLinearGradient(0,0,0,CH);
+            grad.addColorStop(0,"#050b1a");
+            grad.addColorStop(1,"#101a2c");
+            ctx.fillStyle=grad;
+            ctx.fillRect(0,0,CW,CH);
+            // сетка
+            ctx.strokeStyle = "#2a4b77";
+            ctx.lineWidth=0.5;
+            for(let i=0;i<CH;i+=40){
+                ctx.beginPath();
+                ctx.moveTo(0,i);
+                ctx.lineTo(CW,i);
+                ctx.stroke();
+            }
+            
+            // кубики (препятствия)
+            for(let obs of obstacles){
+                ctx.shadowBlur=6;
+                ctx.shadowColor="cyan";
+                ctx.fillStyle = "#ff4455";
+                ctx.fillRect(obs.x, obs.y, obs.w, obs.h);
+                ctx.fillStyle = "#ff8899";
+                ctx.fillRect(obs.x+4, obs.y+4, obs.w-8, obs.h-8);
+                ctx.fillStyle = "white";
+                ctx.font = "bold 16px monospace";
+                ctx.fillText("⚡", obs.x+obs.w/2-8, obs.y+obs.h/2+5);
+            }
+            
+            // удаленные игроки (мультиплеер)
+            for(let [pid, p] of remotePlayers.entries()){
+                if(p.alive === false) continue;
+                ctx.shadowBlur=8;
+                ctx.fillStyle = p.color;
+                ctx.fillRect(p.x, p.y, PLAYER_SIZE, PLAYER_SIZE);
+                ctx.fillStyle = "white";
+                ctx.font = "bold 14px monospace";
+                ctx.fillText(pid.slice(-4), p.x+4, p.y-4);
+                // глаза
+                ctx.fillStyle = "#000";
+                ctx.fillRect(p.x+8, p.y+8, 6, 6);
+                ctx.fillRect(p.x+PLAYER_SIZE-14, p.y+8, 6, 6);
+            }
+            
+            // локальный игрок
+            ctx.shadowBlur=12;
+            ctx.fillStyle = "#8ac4ff";
+            ctx.fillRect(player.x, player.y, PLAYER_SIZE, PLAYER_SIZE);
+            ctx.fillStyle = "#ffffff";
+            ctx.fillRect(player.x+8, player.y+8, 6, 6);
+            ctx.fillRect(player.x+PLAYER_SIZE-14, player.y+8, 6, 6);
+            ctx.fillStyle = "#1e2a3e";
+            ctx.fillRect(player.x+12, player.y+22, 8, 6);
+            
+            // частицы
+            for(let p of particles){
+                ctx.fillStyle = `rgba(255, 160, 80, ${p.life})`;
+                ctx.beginPath();
+                ctx.arc(p.x, p.y, p.size*0.6, 0, Math.PI*2);
+                ctx.fill();
+            }
+            
+            if(!alive){
+                ctx.font = "800 44monospace";
+                ctx.fillStyle = "#ff3366";
+                ctx.shadowBlur=0;
+                ctx.fillText("💀 ПОРАЖЕНИЕ 💀", CW/2-150, CH/2-40);
+                ctx.font = "20px monospace";
+                ctx.fillStyle = "#ddddff";
+                ctx.fillText("Нажми РЕСТАРТ или создай новую комнату", CW/2-200, CH/2+40);
+            }
+            // показываем онлайн ID если в комнате
+            if(multiplayerActive && currentRoomId){
+                ctx.font = "12px monospace";
+                ctx.fillStyle = "#88aaff";
+                ctx.fillText(`Комната: ${currentRoomId}  ${isHost ? "👑 Хост" : "👤 Участник"}`, 15, 30);
+                ctx.fillText(`Игроков: ${remotePlayers.size+1}`, 15, 50);
+            }
+        }
+        
+        // перемещение мыши/тач
+        function handleMove(clientX){
+            const rect = canvas.getBoundingClientRect();
+            const scaleX = canvas.width / rect.width;
+            let canvasX = (clientX - rect.left) * scaleX;
+            canvasX = Math.min(Math.max(canvasX, 0), CW - PLAYER_SIZE);
+            player.x = canvasX;
+            if(multiplayerActive && !isHost){
+                // отправляем свою позицию всем в комнате (хосту и пирам)
+                broadcastMyPosition();
+            }
+        }
+        
+        function broadcastMyPosition(){
+            if(!peer || !multiplayerActive) return;
+            const data = { type: 'playerMove', x: player.x, y: player.y, peerId: myPeerId };
+            for(let conn of connections){
+                if(conn.open) conn.send(data);
+            }
+        }
+        
+        // Приём данных от пиров
+        function handleData(conn, data){
+            if(data.type === 'playerMove'){
+                if(data.peerId !== myPeerId){
+                    let p = remotePlayers.get(data.peerId);
+                    if(p) { p.x = data.x; p.y = data.y; }
+                }
+            }
+            else if(data.type === 'gameState' && !isHost){
+                // хост присылает массив препятствий и множитель
+                if(data.obstacles) sharedObstacles = data.obstacles;
+                if(data.speedMult) sharedSpeedMult = data.speedMult;
+                if(data.aliveFlag !== undefined) alive = data.aliveFlag;
+                // синхронизируем препятствия локально
+                obstacles = sharedObstacles.map(o=>({...o}));
+                currentSpeedMultiplier = sharedSpeedMult;
+                survivalSeconds = data.survivalSeconds || survivalSeconds;
+            }
+            else if(data.type === 'syncRequest' && isHost){
+                sendFullStateToPeer(conn);
+            }
+            else if(data.type === 'playerJoined' && isHost){
+                // новый игрок, отправляем ему полное состояние
+                sendFullStateToPeer(conn);
+                // уведомить всех остальных о новом игроке
+                broadcastPlayerList();
+            }
+        }
+        
+        function sendFullStateToPeer(conn){
+            if(!isHost) return;
+            conn.send({ type: 'gameState', obstacles: obstacles, speedMult: currentSpeedMultiplier, survivalSeconds: survivalSeconds, aliveFlag: alive });
+        }
+        
+        function broadcastPlayerList(){
+            let playersList = Array.from(remotePlayers.keys());
+            for(let conn of connections){
+                if(conn.open) conn.send({ type: 'playersList', players: playersList, hostId: myPeerId });
+            }
+        }
+        
+        // --- РАБОТА С КОМНАТАМИ (PeerJS) ---
+        function initPeer(){
+            return new Promise((resolve, reject)=>{
+                const script = document.createElement('script');
+                script.src = "https://unpkg.com/peerjs@1.4.7/dist/peerjs.min.js";
+                script.onload = ()=>{
+                    window.Peer = window.Peer || window.default?.Peer;
+                    resolve();
+                };
+                script.onerror = reject;
+                document.head.appendChild(script);
+            });
+        }
+        
+        async function createRoom(){
+            if(peer && currentRoomId) leaveRoom();
+            await initPeer();
+            peer = new Peer(); // генерирует случайный id
+            peer.on('open', id=>{
+                myPeerId = id;
+                currentRoomId = id.slice(0,8);
+                isHost = true;
+                multiplayerActive = true;
+                document.getElementById('roomStatus').innerHTML = `🎲 Комната: ${currentRoomId} (Хост) | Код для друга: ${currentRoomId}`;
+                document.getElementById('roomIdInput').value = currentRoomId;
+                initGameLocal(true);
+                alive=true;
+                // ожидание подключений
+                peer.on('connection', (conn)=>{
+                    connections.push(conn);
+                    setupConn(conn);
+                    // добавить удаленного игрока
+                    remotePlayers.set(conn.peer, { x: CW/2-16, y: 80, color: getColorFromId(conn.peer), alive: true });
+                    conn.on('close', ()=>{
+                        remotePlayers.delete(conn.peer);
+                        connections = connections.filter(c=>c!==conn);
+                    });
+                    sendFullStateToPeer(conn);
+                });
+                // запускаем хост-луп обновлений (рассылка состояния 15fps)
+                if(gameLoopInterval) clearInterval(gameLoopInterval);
+                gameLoopInterval = setInterval(()=>{
+                    if(!alive) return;
+                    for(let conn of connections){
+                        if(conn.open){
+                            conn.send({ type: 'gameState', obstacles: obstacles, speedMult: currentSpeedMultiplier, survivalSeconds: survivalSeconds, aliveFlag: alive });
+                        }
+                    }
+                }, 60);
+            });
+        }
+        
+        function setupConn(conn){
+            conn.on('data', (data)=> handleData(conn, data));
+            conn.on('open', ()=>{
+                // сообщаем о себе
+                conn.send({ type: 'playerJoined', peerId: myPeerId });
+            });
+        }
+        
+        async function joinRoom(roomCode){
+            if(peer && currentRoomId) leaveRoom();
+            await initPeer();
+            peer = new Peer();
+            peer.on('open', id=>{
+                myPeerId = id;
+                currentRoomId = roomCode;
+                isHost = false;
+                multiplayerActive = true;
+                document.getElementById('roomStatus').innerHTML = `🔗 Подключение к ${roomCode}...`;
+                let conn = peer.connect(roomCode);
+                conn.on('open', ()=>{
+                    connections = [conn];
+                    setupConn(conn);
+                    remotePlayers.clear();
+                    remotePlayers.set(conn.peer, { x: CW/2-16, y: 80, color: getColorFromId(conn.peer), alive: true });
+                    document.getElementById('roomStatus').innerHTML = `✅ В комнате ${roomCode} (участник)`;
+                });
+                conn.on('error', ()=> document.getElementById('roomStatus').innerHTML = `❌ Ошибка подключения к ${roomCode}`);
+                peer.on('connection', (c)=> {
+                    connections.push(c);
+                    setupConn(c);
+                });
+                if(gameLoopInterval) clearInterval(gameLoopInterval);
+                gameLoopInterval = setInterval(()=>{
+                    if(!alive && isHost===false){}
+                }, 100);
+                initGameLocal(true);
+                alive=true;
+            });
+        }
+        
+        function leaveRoom(){
+            if(peer){
+                for(let conn of connections) if(conn.close) conn.close();
+                peer.destroy();
+                peer=null;
+            }
+            multiplayerActive=false;
+            currentRoomId=null;
+            isHost=false;
+            connections=[];
+            remotePlayers.clear();
+            if(gameLoopInterval) clearInterval(gameLoopInterval);
+            initGameLocal(true);
+            alive=true;
+            document.getElementById('roomStatus').innerHTML = "🌍 Режим: Офлайн / Один";
+        }
+        
+        // ---- ГЛАВНЫЙ ЦИКЛ ИГРЫ (рендер + обновления для одиночки или хоста) ----
+        let lastFrameTime=0;
+        function gameTick(now){
+            requestAnimationFrame(gameTick);
+            let delta = Math.min(0.033, (now - lastFrameTime)/1000);
+            if(delta<=0) {lastFrameTime=now; return;}
+            lastFrameTime=now;
+            if(!multiplayerActive){
+                // одиночный режим
+                if(alive) updateGame(delta);
+                draw();
+            } else {
+                if(isHost){
+                    if(alive) updateGame(delta);
+                    draw();
+                } else {
+                    // клиент: используем sharedObstacles от хоста, но обновляем свой счёт локально? для плавности
+                    if(alive){
+                        // локально увеличиваем счетчик
+                        survivalSeconds += delta;
+                        document.getElementById('scoreValue').innerText = Math.floor(survivalSeconds);
+                        if(survivalSeconds > highScore){
+                            highScore = Math.floor(survivalSeconds);
+                            localStorage.setItem('cubeHighScore', highScore);
+                            document.getElementById('bestValue').innerText = highScore;
+                        }
+                        currentSpeedMultiplier = sharedSpeedMult;
+                        document.getElementById('speedValue').innerText = currentSpeedMultiplier.toFixed(2);
+                        obstacles = sharedObstacles.map(o=>({...o}));
+                        // проверка столкновения с локальным игроком
+                        for(let obs of obstacles){
+                            if(player.x < obs.x+obs.w && player.x+PLAYER_SIZE > obs.x && player.y < obs.y+obs.h && player.y+PLAYER_SIZE > obs.y){
+                                alive = false;
+                            }
+                        }
+                    }
+                    draw();
+                }
+            }
+        }
+        
+        // Инициализация событий
+        function bindEvents(){
+            canvas.addEventListener('mousemove', (e)=> handleMove(e.clientX));
+            canvas.addEventListener('touchmove', (e)=>{ e.preventDefault(); if(e.touches[0]) handleMove(e.touches[0].clientX); });
+            canvas.addEventListener('touchstart', (e)=>{ e.preventDefault(); if(e.touches[0]) handleMove(e.touches[0].clientX); });
+            document.getElementById('restartBtn').onclick = ()=>{
+                if(multiplayerActive && !isHost){
+                    // гость не может перезапустить игру, только хост
+                    alert("Перезапуск доступен только хосту комнаты или в одиночном режиме");
+                } else {
+                    initGameLocal(true);
+                    if(multiplayerActive && isHost){
+                        // оповестить всех о рестарте
+                        for(let conn of connections) conn.send({ type: 'gameState', obstacles: [], speedMult: 1.0, survivalSeconds: 0, aliveFlag: true });
+                    }
+                }
+            };
+            document.getElementById('createRoomBtn').onclick = ()=> createRoom();
+            document.getElementById('joinRoomBtn').onclick = ()=>{
+                let code = document.getElementById('roomIdInput').value.trim();
+                if(code) joinRoom(code);
+                else alert("Введите код комнаты");
+            };
+            document.getElementById('leaveRoomBtn').onclick = ()=> leaveRoom();
+            document.getElementById('bestValue').innerText = highScore;
+        }
+        
+        initGameLocal(true);
+        bindEvents();
+        requestAnimationFrame((t)=>{lastFrameTime=t; gameTick(t);});
+    })();
+</script>
+</body>
+</html>
